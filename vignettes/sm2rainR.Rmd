@@ -190,28 +190,24 @@ is already close to saturation. The wetting threshold can then set the
 rainfall estimate to zero. Use the paired series to check how often the
 chosen threshold misses gauge-recorded events.
 
-The time series shows timing, missed events, and gaps during the 90-day
-window with the most usable pairs. The scores above and the scatter plot
-use all usable held-out days. For this bundled record, the plotted dates
-convert the serial day numbers using 719529 for 1970-01-01.
+The time series shows the full held-out period, including observed storms
+during gaps in the estimates. The scatter plot compares amounts for days
+with both observations and estimates. For this bundled record, the plotted
+dates convert the serial day numbers using 719529 for 1970-01-01.
 
-```{r held-out-series, fig.alt="Observed and estimated daily rainfall in the held-out window with the most usable pairs."}
+```{r held-out-series, fig.alt="Daily gauge totals and estimates throughout the held-out year, with gaps in the estimate line where soil moisture is missing."}
 prediction <- sm2rain(fit$params, held_out, NN = intervals_per_day, deltaSM = delta_sm)
 day <- as.Date(floor(prediction$Date) - 719529, origin = "1970-01-01")
-paired <- is.finite(prediction$Pobs) & is.finite(prediction$Psim)
-window_days <- min(90L, length(day))
-pairs_in_window <- diff(c(0L, cumsum(paired)), lag = window_days)
-window <- seq.int(which.max(pairs_in_window), length.out = window_days)
-plot(day[window], prediction$Pobs[window], type = "h", lwd = 2,
-     ylim = range(c(0, prediction$Pobs[window], prediction$Psim[window]),
-                  finite = TRUE),
+plot(day, prediction$Pobs, type = "h",
+     ylim = range(c(0, prediction$Pobs, prediction$Psim), finite = TRUE),
      xlab = "Date", ylab = "Daily rainfall (mm)", col = "grey35")
-lines(day[window], prediction$Psim[window], col = "#005A9C", lwd = 2)
-legend("topright", c("Observed", "Estimated"), col = c("grey35", "#005A9C"),
+lines(day, prediction$Psim, col = "#005A9C", lwd = 2)
+legend("topleft", c("Observed", "Estimated"), col = c("grey35", "#005A9C"),
        lty = 1, lwd = 2, bty = "n")
 ```
 
 ```{r held-out-amounts, fig.width=5, fig.height=5, fig.alt="Estimated versus observed daily rainfall for finite held-out pairs, with a dashed 1:1 line."}
+paired <- is.finite(prediction$Pobs) & is.finite(prediction$Psim)
 plot_limit <- c(0, max(prediction$Pobs[paired], prediction$Psim[paired]))
 old_par <- par(pty = "s")
 plot(prediction$Pobs[paired], prediction$Psim[paired], pch = 16,
