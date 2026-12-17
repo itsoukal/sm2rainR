@@ -16,5 +16,9 @@ Depends:
     R (>= 2.14.0)
 Imports:
     DEoptim
+Suggests:
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr, rmarkdown
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.2

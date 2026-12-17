@@ -5,6 +5,22 @@
 [Brocca et al. (2014)](https://doi.org/10.1002/2014JD021489).
 The package includes soil moisture and rainfall series from 16 sites.
 
+## Installation and tutorial
+
+The [package vignette](vignettes/sm2rainR.Rmd) walks through input
+preparation, parameter fitting, and evaluation on a held-out period. To
+install the package and build the HTML vignette, use Pandoc and run the
+following in R.
+
+```r
+# install.packages("remotes")
+remotes::install_github("itsoukal/sm2rainR", dependencies = TRUE,
+                        build_vignettes = TRUE)
+vignette("sm2rainR", package = "sm2rainR")
+```
+
+## Quick start
+
 ```r
 library(sm2rainR)
 ts_df <- sm2rainR::data[[1]]

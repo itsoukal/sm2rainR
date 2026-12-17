@@ -1,0 +1,275 @@
+---
+title: "Estimating rainfall from soil moisture with sm2rainR"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Estimating rainfall from soil moisture with sm2rainR}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+`sm2rainR` estimates rainfall over the interval between consecutive
+soil-moisture readings. It uses the inferred increase in soil water storage
+and an estimate of drainage. This tutorial fits the model to rain gauge data
+from one bundled station and tests the fitted parameters on a later period
+from the same station. [Brocca et al. (2013)](https://doi.org/10.1002/grl.50173)
+and [Brocca et al. (2014)](https://doi.org/10.1002/2014JD021489) describe
+the approach and its assumptions.
+
+```{r setup, include=FALSE}
+library(sm2rainR)
+knitr::opts_chunk$set(
+  fig.width = 7, fig.height = 3.8, fig.align = "center",
+  comment = "#>"
+)
+```
+
+## Prepare the input
+
+Supply a data frame with the following columns in this order. The package
+reads the columns by position.
+
+| Column | Contents |
+|---|---|
+| Timestamp | Numeric values on a consistent time scale, R `Date` values, or `POSIXt` timestamps. Sort rows by increasing time. |
+| Soil moisture | Relative soil moisture on a 0 to 1 scale. Use `NA` for missing readings. |
+| Observed rainfall | Rainfall in mm accumulated from the timestamp on this row to the timestamp on the next row. Use `NA` where rain gauge data are unavailable. |
+
+Convert percent saturation to a fraction by dividing by 100. If you
+estimate a transformation from the data, fit it on the training period
+and apply the same transformation during evaluation.
+
+If a gauge labels each rainfall total by the **end** of the interval, shift
+the totals one row earlier after aligning the gauge and soil-moisture times.
+Only pair readings that describe the same interval. Keep the final
+soil-moisture reading to close the preceding interval. Its own rainfall
+entry is outside the periods that can be simulated.
+
+The package includes 16 station records. The example uses the hourly BAG
+record. For the bundled data, the numeric timestamp is a serial day number,
+so multiplying a difference by 24 gives hours.
+
+```{r bundled-data}
+names(sm2rainR::data)
+site <- sm2rainR::data[["BAG_1hour_0709_T.txt"]]
+head(site)
+round(24 * median(diff(site$Date)), 3)
+```
+
+## Understand an interval estimate
+
+Supply parameters in the order `c(Z, a, b)`. For a soil-moisture increase
+above `deltaSM`, the model multiplies the increase by `Z` and adds the
+average drainage at the two endpoints. The drainage per sampling interval
+at relative soil moisture `s` is `a * s^b`. Thus `Z` scales storage change
+in mm, `a` sets the drainage scale in mm per input interval, and `b` is a
+dimensionless exponent.
+
+In the small example below, setting `a = 0` isolates the storage term.
+Four readings produce three interval estimates of 2, 0, and 4 mm. The
+decrease in soil moisture gives a zero estimate.
+
+```{r interval-example}
+example_input <- data.frame(
+  Time = 0:3,
+  SM = c(0.30, 0.50, 0.40, 0.80),
+  Rain = c(2, 0, 4, NA)
+)
+example_fit <- sm2rain(c(Z = 10, a = 0, b = 1), example_input, NN = 1)
+data.frame(
+  start = example_fit$Date,
+  soil_moisture = example_fit$SM,
+  observed_mm = example_fit$Pobs,
+  estimated_mm = example_fit$Psim
+)
+```
+
+## Choose the aggregation and handle gaps
+
+- **Aggregation.** `NN = 1` estimates rainfall at the input sampling
+  interval. `NN = 24` sums 24 consecutive hourly intervals. Blocks start
+  at the first row and an incomplete final block is dropped. Align the
+  first row with midnight when you need calendar-day totals from hourly data.
+  At coarser scales, `Date` is the mean of the interval start times and `SM`
+  is the mean of the starting soil-moisture readings.
+- **Thresholds.** The default `deltaSM = 0.005` requires an increase of
+  more than 0.005 in relative soil moisture. Estimated totals at or below
+  1 mm are set to zero **after** aggregation. A run with `NN = 24` can
+  therefore give a different result from summing 24 outputs of a run with
+  `NN = 1`. Use the same input time step, `NN`, and `deltaSM` when fitting
+  parameters and applying them to new data.
+- **Missing observations.** The package estimates the nominal time step
+  from the median positive timestamp difference. An estimate is missing
+  when time fails to increase, the step falls outside 0.5 to 1.5 times
+  the nominal step, or a required soil-moisture reading is missing.
+  Any missing interval within a block makes its corresponding rainfall
+  total missing. Negative and nonfinite gauge rainfall are treated as
+  missing before summation. To keep fixed blocks aligned with the clock,
+  put the data on a regular time grid and retain missing timestamps as
+  rows with `NA` values for the missing measurements.
+
+## Fit parameters on the earlier period
+
+Split the station record at a complete block boundary. This example uses
+roughly the first two thirds of complete blocks for calibration. The
+boundary soil-moisture reading closes the last training interval and starts
+the first held-out interval. Training and evaluation use separate rainfall
+totals.
+
+```{r chronological-split}
+intervals_per_day <- 24L
+delta_sm <- 0.005
+complete_blocks <- (nrow(site) - 1L) %/% intervals_per_day
+training_blocks <- (2L * complete_blocks) %/% 3L
+boundary_row <- training_blocks * intervals_per_day + 1L
+training <- site[seq_len(boundary_row), , drop = FALSE]
+held_out <- site[seq.int(boundary_row, nrow(site)), , drop = FALSE]
+```
+
+`sm2rainCalib()` uses differential evolution to find parameters within
+`lb` and `ub`. Its default objective is negative Nash-Sutcliffe efficiency
+(NSE), so minimizing the objective maximizes NSE. `fit$params` contains the
+fitted parameters in order, and `fit$obj` is the corresponding training
+NSE. Set a seed to make the optimizer reproducible for a given software
+setup.
+
+```{r nse-calibration}
+set.seed(42)
+fit <- sm2rainCalib(
+  data = training, NN = intervals_per_day, deltaSM = delta_sm,
+  lb = c(1, 0, 1), ub = c(200, 1800, 150),
+  itermax = 40, NP = 30
+)
+setNames(fit$params, c("Z", "a", "b"))
+fit$obj
+```
+
+## Evaluate on the later period
+
+Run the simulator on each period using the training parameters. NSE and
+Pearson correlation use finite observation-estimate pairs. The table
+reports the number of usable pairs alongside the scores. Mean error is
+estimated minus observed rainfall, so a positive value indicates an average
+overestimate.
+
+```{r score-split}
+score_period <- function(parameters, records) {
+  sim <- sm2rain(parameters, records, NN = intervals_per_day, deltaSM = delta_sm)
+  paired <- is.finite(sim$Pobs) & is.finite(sim$Psim)
+  error <- sim$Psim[paired] - sim$Pobs[paired]
+  data.frame(
+    blocks = length(sim$Pobs),
+    paired_blocks = sum(paired),
+    correlation = sim$R,
+    NSE = -sm2rainNSE(parameters, records, NN = intervals_per_day,
+                      deltaSM = delta_sm),
+    RMSE_mm = sqrt(mean(error^2)),
+    MAE_mm = mean(abs(error)),
+    mean_error_mm = mean(error)
+  )
+}
+
+scores <- rbind(
+  Calibration = score_period(fit$params, training),
+  Held_out = score_period(fit$params, held_out)
+)
+knitr::kable(scores, digits = 3)
+```
+
+NSE is 1 for a perfect fit. A value of 0 matches the squared-error
+benchmark obtained by using the paired observed mean as a constant
+prediction. Negative values give larger squared error than that
+benchmark. Correlation measures how well estimates and observations
+vary together. RMSE and mean error help diagnose errors in amounts.
+Check coverage before comparing scores across sites or periods.
+Results here describe one station and one split.
+
+A small increase in soil moisture can occur even during rain when the soil
+is already close to saturation. The wetting threshold can then set the
+rainfall estimate to zero. Use the paired series to check how often the
+chosen threshold misses gauge-recorded events.
+
+The time series shows the full held-out period, including observed storms
+during gaps in the estimates. The scatter plot compares amounts for days
+with both observations and estimates. For this bundled record, the plotted
+dates convert the serial day numbers using 719529 for 1970-01-01.
+
+```{r held-out-series, fig.alt="Daily gauge totals and estimates throughout the held-out year, with gaps in the estimate line where soil moisture is missing."}
+prediction <- sm2rain(fit$params, held_out, NN = intervals_per_day, deltaSM = delta_sm)
+day <- as.Date(floor(prediction$Date) - 719529, origin = "1970-01-01")
+plot(day, prediction$Pobs, type = "h",
+     ylim = range(c(0, prediction$Pobs, prediction$Psim), finite = TRUE),
+     xlab = "Date", ylab = "Daily rainfall (mm)", col = "grey35")
+lines(day, prediction$Psim, col = "#005A9C", lwd = 2)
+legend("topleft", c("Observed", "Estimated"), col = c("grey35", "#005A9C"),
+       lty = 1, lwd = 2, bty = "n")
+```
+
+```{r held-out-amounts, fig.width=5, fig.height=5, fig.alt="Estimated versus observed daily rainfall for finite held-out pairs, with a dashed 1:1 line."}
+paired <- is.finite(prediction$Pobs) & is.finite(prediction$Psim)
+plot_limit <- c(0, max(prediction$Pobs[paired], prediction$Psim[paired]))
+old_par <- par(pty = "s")
+plot(prediction$Pobs[paired], prediction$Psim[paired], pch = 16,
+     col = grDevices::adjustcolor("#005A9C", alpha.f = 0.35),
+     xlim = plot_limit, ylim = plot_limit, asp = 1,
+     xlab = "Observed daily rainfall (mm)", ylab = "Estimated daily rainfall (mm)")
+abline(0, 1, lty = 2, col = "grey35")
+par(old_par)
+```
+
+## Calibrate for a different error measure
+
+For applications that prioritize typical absolute error, pass a loss
+function to `sm2rainCalib()`. The function takes the parameters followed by
+`data`, `NN`, and `deltaSM` and returns one value to minimize. Return `Inf`
+when the loss is undefined. Here the loss is mean absolute error (MAE)
+in mm per block.
+
+```{r custom-loss}
+mae_loss <- function(PAR, data, NN, deltaSM) {
+  sim <- sm2rain(PAR, data, NN = NN, deltaSM = deltaSM)
+  paired <- is.finite(sim$Pobs) & is.finite(sim$Psim)
+  if (!any(paired)) {
+    return(Inf)
+  }
+  mean(abs(sim$Psim[paired] - sim$Pobs[paired]))
+}
+
+set.seed(42)
+fit_mae <- sm2rainCalib(
+  fn = mae_loss, data = training, NN = intervals_per_day,
+  deltaSM = delta_sm, itermax = 40, NP = 30
+)
+training_mae_mm <- -fit_mae$obj
+training_mae_mm
+
+knitr::kable(
+  rbind(
+    NSE_fit = score_period(fit$params, held_out),
+    MAE_fit = score_period(fit_mae$params, held_out)
+  ),
+  digits = 3
+)
+```
+
+`sm2rainCalib()` stores the negative of the minimized objective in `obj`,
+so `-fit_mae$obj` reports the fitted MAE. Compare models on a separate
+validation period if you use the comparison to select an objective. Reserve
+an additional period for the final evaluation.
+
+## Apply fitted parameters to soil moisture alone
+
+After you have calibrated a model, apply the parameters to a soil-moisture
+record with a placeholder `Rain` column. The third column is required,
+and `NA_real_` indicates that observed totals are unavailable. The
+simulation returns estimated rainfall where the input intervals are valid.
+Its correlation is `NA` because there are no observed-estimated pairs.
+
+```{r apply-without-gauge}
+moisture_only <- held_out
+moisture_only$Rain <- NA_real_
+retrieved <- sm2rain(fit$params, moisture_only, NN = intervals_per_day,
+                     deltaSM = delta_sm)
+head(data.frame(time = retrieved$Date, estimated_mm = retrieved$Psim))
+```
