@@ -2,36 +2,39 @@
 % Please edit documentation in R/sm2rainNSE.R
 \name{sm2rainNSE}
 \alias{sm2rainNSE}
-\title{Objective function for the calibration of SM2RAIN algorithm. Maxmimization of Nash-Sutcliffe Efficiency (NSE).}
+\title{Negative Nash-Sutcliffe efficiency for calibration}
 \usage{
 sm2rainNSE(PAR, data, NN = 24, deltaSM = 0.005)
 }
 \arguments{
-\item{PAR}{A 3-dimensional vector of parameters.}
+\item{PAR}{Numeric vector of three finite, nonnegative parameters in order
+\code{c(Z, a, b)}. \code{Z} scales changes in soil moisture, \code{a} scales drainage
+per sampling interval, and \code{b} is the drainage exponent.}
 
-\item{data}{A dataframe with dimensions n x 3. The 1st column of the datafram should contain dates, the 2nd the Soil moisture series, and the 3rd the precipitation series.}
+\item{data}{Data frame whose first three columns are the timestamp, relative
+soil moisture (0 to 1), and observed interval rainfall (mm). Timestamps
+can be numeric, Date, or POSIXt. Rainfall in row \code{i} refers to the
+interval from timestamp \code{i} to timestamp \code{i + 1}.}
 
-\item{NN}{A scalar indicating the aggregation level. Default: 24 (assuming that the the data are hourly, and we wish to aggregate them at daily temporal scale).}
+\item{NN}{Positive integer number of intervals per output block. The
+default of 24 gives 24-hour totals for hourly input. Blocks start at the
+first row, and an incomplete final block is dropped.}
 
-\item{deltaSM}{SM2RAIN algorithm parameter. Default: 0.005.}
+\item{deltaSM}{Finite, nonnegative soil-moisture increase threshold.
+An interval is assigned zero rainfall unless the increase exceeds this
+threshold. Simulated totals of at most 1 mm are set to zero.}
 }
 \value{
-A scalar indicating the Nash-Sutcliffe Efficiency (NSE) of the selected parameters for the provided data.
+Negative Nash-Sutcliffe efficiency (NSE), computed using the
+same finite observation-estimate pairs for both sums of squares.
+Returns \code{Inf} when NSE is undefined, including with fewer than two
+pairs or constant observed rainfall.
 }
 \description{
-Objective function for the calibration of SM2RAIN algorithm. Maxmimization of Nash-Sutcliffe Efficiency (NSE).
+Negative Nash-Sutcliffe efficiency for calibration
 }
 \examples{
-# Define some parameters for the SM2RAIN algorithm
-PAR = c(64.65, 2.09, 10.41)
-
-# Use the data contained in the first element of the list called data.
-ts_df = data[[1]]
-
-# Estimate the NSE value comparing precipitation obtained by the
-SM2RAIN algorithm (and parameters defined in PAR) and observed precipitation.
-
-NSE = sm2rainNSE(PAR=PAR, data=ts_df, NN=24)
-print(NSE)
-
+ts_df <- sm2rainR::data[[1]]
+efficiency <- -sm2rainNSE(c(64.65, 2.09, 10.41), ts_df, NN = 24)
+print(efficiency)
 }

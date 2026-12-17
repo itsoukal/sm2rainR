@@ -2,35 +2,49 @@
 % Please edit documentation in R/sm2rain.R
 \name{sm2rain}
 \alias{sm2rain}
-\title{Simulation of SM2RAIN algorithm.}
+\title{Estimate rainfall from soil moisture}
 \usage{
 sm2rain(PAR, data, NN = 24, deltaSM = 0.005)
 }
 \arguments{
-\item{PAR}{A 3-dimensional vector of parameters.}
+\item{PAR}{Numeric vector of three finite, nonnegative parameters in order
+\code{c(Z, a, b)}. \code{Z} scales changes in soil moisture, \code{a} scales drainage
+per sampling interval, and \code{b} is the drainage exponent.}
 
-\item{data}{A dataframe with dimensions n x 3. The 1st column of the datafram should contain dates, the 2nd the Soil moisture series, and the 3rd the precipitation series.}
+\item{data}{Data frame whose first three columns are the timestamp, relative
+soil moisture (0 to 1), and observed interval rainfall (mm). Timestamps
+can be numeric, Date, or POSIXt. Rainfall in row \code{i} refers to the
+interval from timestamp \code{i} to timestamp \code{i + 1}.}
 
-\item{NN}{A scalar indicating the aggregation level. Default: 24 (assuming that the the data are hourly, and we wish to aggregate them at daily temporal scale).}
+\item{NN}{Positive integer number of intervals per output block. The
+default of 24 gives 24-hour totals for hourly input. Blocks start at the
+first row, and an incomplete final block is dropped.}
 
-\item{deltaSM}{SM2RAIN algorithm parameter. Default: 0.005.}
+\item{deltaSM}{Finite, nonnegative soil-moisture increase threshold.
+An interval is assigned zero rainfall unless the increase exceeds this
+threshold. Simulated totals of at most 1 mm are set to zero.}
 }
 \value{
-A list with 4 elements. That is, Date, SM (Soil moisture), Psim (Simulated precipitations), Pobs (Observed precipitation) and R (Corr[Psim,Pobs])
+A list with \code{Date} (interval start or mean block start time),
+\code{SM} (starting soil moisture or its block mean), \code{Psim} (estimated
+rainfall), \code{Pobs} (observed rainfall), and \code{R} (Pearson correlation
+from finite paired values, or \code{NA} when undefined). A series too
+short for one block returns empty vectors and \code{R = NA}.
 }
 \description{
-Simulation of SM2RAIN algorithm.
+Estimate rainfall from soil moisture
+}
+\details{
+Use approximately equally spaced observations. The nominal step
+is the median positive timestamp difference. Simulated intervals are
+missing if either endpoint is missing, if time does not increase, or if
+the step is outside 0.5 to 1.5 times the nominal step. Negative and
+nonfinite observed rainfall is treated as missing. Sums and means
+propagate missing values in the corresponding block.
 }
 \examples{
-# Define some parameters for the SM2RAIN algorithm
-PAR = c(64.65, 2.09, 10.41)
-
-# Use the data contained in the first element of the list called data.
-ts_df = data[[1]]
-
-# Estimate percipitation using SM2RAIN algorithm
-Sim = sm2rain(PAR=PAR, data=ts_df, NN=24)
-plot(Sim$Pobs, t='l', col='black')
-lines(Sim$Psim, col='red' )
-
+ts_df <- sm2rainR::data[[1]]
+sim <- sm2rain(c(64.65, 2.09, 10.41), ts_df, NN = 24)
+plot(sim$Pobs, type = "l")
+lines(sim$Psim, col = "red")
 }

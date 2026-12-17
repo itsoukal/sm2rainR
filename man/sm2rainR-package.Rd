@@ -2,6 +2,7 @@
 % Please edit documentation in R/sm2rainR.R
 \docType{package}
 \name{sm2rainR-package}
+\alias{sm2rainR}
 \alias{sm2rainR-package}
 \title{sm2rainR: Implementation of SM2RAIN algorithm in R: Detecting rainfall from the bottom up}
 \description{
