@@ -2,7 +2,7 @@
 % Please edit documentation in R/sm2rainCalib.R
 \name{sm2rainCalib}
 \alias{sm2rainCalib}
-\title{Calibration of SM2RAIN parameters using the algorithm of DEoptim R package}
+\title{Calibrate SM2RAIN parameters using differential evolution}
 \usage{
 sm2rainCalib(
   fn = sm2rainNSE,
@@ -12,48 +12,50 @@ sm2rainCalib(
   lb = c(1, 0, 1),
   ub = c(200, 1800, 150),
   itermax = 100,
-  NP = 20,
+  NP = 30,
   parallelType = 0
 )
 }
 \arguments{
-\item{fn}{Function that calculates the objecvtive function of the calibration problem. Currently only one option: sm2rainNSE}
+\item{fn}{Objective function to minimize, called with the parameter vector
+as its first argument and the named arguments \code{data}, \code{NN}, and
+\code{deltaSM}. The default, \code{sm2rainNSE}, minimizes negative
+Nash-Sutcliffe efficiency.}
 
-\item{data}{A dataframe with dimensions n x 3. The 1st column of the datafram should contain dates, the 2nd the Soil moisture series, and the 3rd the precipitation series.}
+\item{data}{Data frame whose first three columns are the timestamp, relative
+soil moisture (0 to 1), and observed interval rainfall (mm). Timestamps
+can be numeric, Date, or POSIXt. Rainfall in row \code{i} refers to the
+interval from timestamp \code{i} to timestamp \code{i + 1}.}
 
-\item{NN}{A scalar indicating the aggregation level. Default: 24 (assuming that the the data are hourly, and we wish to aggregate them at daily temporal scale).}
+\item{NN}{Positive integer number of intervals per output block. The
+default of 24 gives 24-hour totals for hourly input. Blocks start at the
+first row, and an incomplete final block is dropped.}
 
-\item{deltaSM}{SM2RAIN algorithm parameter. Default: 0.005.}
+\item{deltaSM}{Finite, nonnegative soil-moisture increase threshold.
+An interval is assigned zero rainfall unless the increase exceeds this
+threshold. Simulated totals of at most 1 mm are set to zero.}
 
-\item{lb}{A 3-dimensional vector of parameters lower bound (used for calibration).}
+\item{lb, ub}{Three finite nonnegative lower and upper bounds in the same
+parameter order as \code{PAR} in \code{\link{sm2rain}}.}
 
-\item{itermax}{A scalar indicatig the maximum number of iterations (used for calibration).}
+\item{itermax}{Positive integer maximum number of optimization iterations.}
 
-\item{NP}{A scalar indicatig the population size of the optimization algorithm (used for calibration).}
+\item{NP}{Integer population size of at least four.}
 
-\item{parallelType}{Indicate the use or not of parallel computing. Can be 0, 1, or 2. Default=0 (used for calibration).}
-
-\item{ubA}{3-dimensional vector of parameters upper bound (used for calibration).}
+\item{parallelType}{Parallel backend passed to DEoptim. Use 0 for serial
+(default), 1 for a socket cluster, or 2 for a foreach backend.}
 }
 \value{
-A list with the calibration results. The elements of the list are param (which contains the optimum parameters), and obj (which contains the attained NSE value).
+A list with \code{params} (the fitted parameters) and \code{obj}
+(the negative of the minimized objective, which is NSE with the default
+objective). Calibration fails if it finds no finite objective value.
 }
 \description{
-Calibration of SM2RAIN parameters using the algorithm of DEoptim R package
+Calibrate SM2RAIN parameters using differential evolution
 }
 \examples{
-# Use the data contained in the first element of the list called data.
-ts_df = data[[1]]
-
-# Calibrate the SM2RAIN algorithm
-Opt=sm2rainCalib(fn=sm2rainNSE, data= ts_df, itermax=30)
-
-# The NSE value obtained by calibration
-print(Opt$obj)
-
-# Estimate percipitation using SM2RAIN algorithm
-Sim = sm2rain(PAR=Opt$params, data=ts_df, NN=24)
-plot(Sim$Pobs, t='l', col='black')
-lines(Sim$Psim, col='red' )
-
+ts_df <- head(sm2rainR::data[[1]], 2400)
+set.seed(1)
+fit <- sm2rainCalib(data = ts_df, itermax = 5)
+print(fit$obj)
 }

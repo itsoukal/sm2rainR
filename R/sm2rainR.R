@@ -11,7 +11,5 @@
 #' @author \strong{Concept development by:} Luca Brocca \email{luca.brocca@irpi.cnr.it}
 #'
 #'
-#' @docType package
-#' @name sm2rainR-package
-NULL
+"_PACKAGE"
 #> NULL

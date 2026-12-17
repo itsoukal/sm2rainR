@@ -3,23 +3,24 @@
 \docType{data}
 \name{data}
 \alias{data}
-\title{Hourly series of Soil Moisture (SM) and Precipitation and (Pobs) for 16 sites.}
+\title{Soil moisture and rainfall series for 16 sites}
 \format{
-A list with 16 data frames, each with hourly Soil Moisture (SM) and Precipitation and (Pobs).
-Each item in the list contains the following:
+A named list of 16 data frames with subdaily observations.
+Some series have gaps or use a sampling interval other than one hour.
+Each data frame contains the following columns.
 \describe{
-  \item{SM}{Soil moisture time series, in mm}
-  \item{Pobs}{Precipitation, in mm}
-  ...
+\item{Date}{Numeric serial date in days, with fractions for time of day.}
+\item{SM}{Relative soil moisture, between 0 and 1.}
+\item{Rain}{Observed interval rainfall in mm.}
 }
 }
 \source{
-Personal communication with Dr. Luca Brocca (\url{http://hydrology.irpi.cnr.it/people/luca-brocca/})
+Personal communication from Luca Brocca.
 }
 \usage{
 data
 }
 \description{
-Dataset containing hourly series of Soil Moisture (SM) and Precipitation and (Pobs) for 16 sites (i.e., gauging stations) around the world.
+Soil moisture and rainfall series for 16 sites
 }
 \keyword{datasets}
